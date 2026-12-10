@@ -204,10 +204,17 @@ public class MainActivity extends ComponentActivity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
         else startService(i);
 
-        Toast.makeText(this, selectedMode == Prefs.MODE_VOICE
+Toast.makeText(this, selectedMode == Prefs.MODE_VOICE
                 ? "🟢 Đèn Xanh (Mic) — hãy nói lệnh: lên, xuống, trái, phải, dừng…"
-                : "🟢 Đèn Xanh (Vẫy tay) — đưa tay trước camera để điều khiển!", Toast.LENGTH_LONG).show();
-        moveTaskToBack(true);
+                : "🟢 Đèn Xanh (Vẫy tay) — đang mở camera, vui lòng chờ 1 giây…", Toast.LENGTH_SHORT).show();
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing() && CameraService.state != CameraService.STATE_OFF) {
+                    moveTaskToBack(true);
+                }
+            }
+        }, 1200);
     }
 
     private void refreshUi() {
