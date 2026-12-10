@@ -140,7 +140,7 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void openAccessibilitySettings() {
-        Toast.makeText(this, "Tìm "dobyhand" trong Trợ năng và bật lên.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Tìm \"dobyhand\" trong Trợ năng và bật lên.", Toast.LENGTH_LONG).show();
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Throwable e) {
@@ -274,41 +274,26 @@ public class MainActivity extends ComponentActivity {
         if (hand) {
             tvGuideTitle.setText("Hướng dẫn cử chỉ tay");
             tvGuideBody.setText(
-                    "• 🕷 Bắn tơ nhện (ngón 2 & 5 mở, 3 & 4 cụp):
-"
-                            + "    – Chỏng XUỐNG (mu bàn tay) → Vuốt lên (video dưới)
-"
-                            + "    – Chỏng LÊN (lòng bàn tay) → Vuốt xuống (video trên)
-"
-                            + "• 👈👉 Chuyển tab (tự thích ứng tay trái & tay phải):
-"
-                            + "    – Chỉ mở ngón cái (1) hoặc ngón út (5)
-"
-                            + "    – Ngón chỉ bên nào → chuyển sang tab bên đó
-"
-                            + "• 🖐 Xòe cả 5 ngón → Dừng / Tiếp tục video
-"
-                            + "• 🖕 Chỉ giơ ngón giữa (3) → Bật/Tắt Đèn Vàng (tạm nghỉ)
-"
+                    "• 🕷 Bắn tơ nhện (ngón 2 & 5 mở, 3 & 4 cụp):\n"
+                            + "    – Chỏng XUỐNG (mu bàn tay) → Vuốt lên (video dưới)\n"
+                            + "    – Chỏng LÊN (lòng bàn tay) → Vuốt xuống (video trên)\n"
+                            + "• 👈👉 Chuyển tab (tự thích ứng tay trái & tay phải):\n"
+                            + "    – Chỉ mở ngón cái (1) hoặc ngón út (5)\n"
+                            + "    – Ngón chỉ bên nào → chuyển sang tab bên đó\n"
+                            + "• 🖐 Xòe cả 5 ngón → Dừng / Tiếp tục video\n"
+                            + "• 🖕 Chỉ giơ ngón giữa (3) → Bật/Tắt Đèn Vàng (tạm nghỉ)\n"
                             + "• 🔴 Đèn Đỏ → Bấm trên app hoặc bong bóng để nháy đỏ & tắt hẳn");
         } else {
             tvGuideTitle.setText("Hướng dẫn khẩu lệnh giọng nói");
             tvGuideBody.setText(
-                    "• "Xuống" → Vuốt lên (xem video dưới)
-"
-                            + "• "Lên" → Vuốt xuống (xem video trên)
-"
-                            + "• "Trái" → Vuốt sang phải (qua tab trái)
-"
-                            + "• "Phải" → Vuốt sang trái (qua tab phải)
-"
-                            + "• "Dừng" → Chạm dừng / tiếp tục video
-"
-                            + "• "Đèn vàng" → Tạm nghỉ (viền vàng, chỉ chờ lệnh đèn)
-"
-                            + "• "Đèn xanh" → Hoạt động lại (viền xanh lá)
-"
-                            + "• "Đèn đỏ" → Nháy viền đỏ 3 nhịp rồi tắt hẳn chương trình");
+                    "• \"Xuống\" → Vuốt lên (xem video dưới)\n"
+                            + "• \"Lên\" → Vuốt xuống (xem video trên)\n"
+                            + "• \"Trái\" → Vuốt sang phải (qua tab trái)\n"
+                            + "• \"Phải\" → Vuốt sang trái (qua tab phải)\n"
+                            + "• \"Dừng\" → Chạm dừng / tiếp tục video\n"
+                            + "• \"Đèn vàng\" → Tạm nghỉ (viền vàng, chỉ chờ lệnh đèn)\n"
+                            + "• \"Đèn xanh\" → Hoạt động lại (viền xanh lá)\n"
+                            + "• \"Đèn đỏ\" → Nháy viền đỏ 3 nhịp rồi tắt hẳn chương trình");
         }
     }
 
