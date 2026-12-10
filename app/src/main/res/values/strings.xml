@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">dobyhand</string>
+    <string name="accessibility_description">Cho phép dobyhand vuốt và chạm màn hình thay bạn khi điều khiển bằng cử chỉ tay hoặc giọng nói. Ứng dụng không đọc nội dung màn hình.</string>
+</resources>
