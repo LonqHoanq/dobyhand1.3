@@ -260,11 +260,11 @@ public class TestActivity extends ComponentActivity {
                 break;
             case POINT_LEFT:
                 if (curTab > 0) curTab--;
-                msg = "👈 Chỉ TRÁI → Tab "" + TABS[curTab] + """;
+                msg = "👈 Chỉ TRÁI → Tab \"" + TABS[curTab] + "\"";
                 break;
             case POINT_RIGHT:
                 if (curTab < TABS.length - 1) curTab++;
-                msg = "👉 Chỉ PHẢI → Tab "" + TABS[curTab] + """;
+                msg = "👉 Chỉ PHẢI → Tab \"" + TABS[curTab] + "\"";
                 break;
             case PAUSE_TOGGLE:
                 simPaused = !simPaused;
@@ -312,8 +312,7 @@ public class TestActivity extends ComponentActivity {
         logLines.addFirst(line);
         while (logLines.size() > 8) logLines.removeLast();
         StringBuilder sb = new StringBuilder();
-        for (String s : logLines) sb.append("• ").append(s).append('
-');
+        for (String s : logLines) sb.append("• ").append(s).append('\n');
         tvLog.setText(sb.toString());
     }
 
