@@ -164,8 +164,7 @@ public final class HandTracker {
 
     public String statsText() {
         return "Cam: " + statCam + "  |  Model: " + statDelegate
-                + "
-FPS: " + String.format(Locale.US, "%.1f", statProcFps)
+                + "\nFPS: " + String.format(Locale.US, "%.1f", statProcFps)
                 + " / " + String.format(Locale.US, "%.1f", statRcvFps)
                 + "  |  Suy luận: " + String.format(Locale.US, "%.0f", statInferMs) + " ms";
     }
