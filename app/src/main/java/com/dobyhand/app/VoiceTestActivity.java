@@ -71,7 +71,7 @@ public class VoiceTestActivity extends ComponentActivity {
         @Override
         public void onHeard(String text) {
             if (isFinishing() || isDestroyed()) return;
-            tvHeard.setText("Nghe được: "" + text + """);
+            tvHeard.setText("Nghe được: \"" + text + "\"");
         }
 
         @Override
@@ -159,7 +159,7 @@ public class VoiceTestActivity extends ComponentActivity {
             tvLightBadge.setTextColor(0xFF10B981);
             glowView.showSteady(0xFF10B981, Prefs.glowAlpha(this));
         } else if (st == CameraService.STATE_YELLOW) {
-            tvLightBadge.setText("🟡 ĐÈN VÀNG · Tạm nghỉ (nói "Đèn xanh" để tiếp tục)");
+            tvLightBadge.setText("🟡 ĐÈN VÀNG · Tạm nghỉ (nói \"Đèn xanh\" để tiếp tục)");
             tvLightBadge.setTextColor(0xFFF59E0B);
             glowView.showSteady(0xFFF59E0B, Prefs.glowAlpha(this));
         }
@@ -168,13 +168,13 @@ public class VoiceTestActivity extends ComponentActivity {
     private void handleCommand(VoiceEngine.Cmd cmd, String heard) {
         if (cmd == VoiceEngine.Cmd.GREEN) {
             applyLight(CameraService.STATE_GREEN);
-            tvEvent.setText("🎤 "Đèn xanh" → Hoạt động");
+            tvEvent.setText("🎤 \"Đèn xanh\" → Hoạt động");
             addLog("Đèn xanh (hoạt động)");
             return;
         }
         if (cmd == VoiceEngine.Cmd.YELLOW) {
             applyLight(CameraService.STATE_YELLOW);
-            tvEvent.setText("🎤 "Đèn vàng" → Tạm nghỉ");
+            tvEvent.setText("🎤 \"Đèn vàng\" → Tạm nghỉ");
             addLog("Đèn vàng (tạm nghỉ)");
             return;
         }
@@ -190,7 +190,7 @@ public class VoiceTestActivity extends ComponentActivity {
         }
 
         if (lightState != CameraService.STATE_GREEN) {
-            addLog("Bỏ qua "" + cmd.name() + "" vì đang Đèn Vàng");
+            addLog("Bỏ qua \"" + cmd.name() + "\" vì đang Đèn Vàng");
             return;
         }
 
@@ -201,28 +201,28 @@ public class VoiceTestActivity extends ComponentActivity {
             case DOWN:
                 curVideo = (curVideo + 1) % VIDEOS.length;
                 simPaused = false;
-                msg = "🎤 "Xuống" → Video dưới (#" + (curVideo + 1) + ")";
+                msg = "🎤 \"Xuống\" → Video dưới (#" + (curVideo + 1) + ")";
                 realAct = ControlService.Act.SWIPE_UP;
                 break;
             case UP:
                 curVideo = (curVideo - 1 + VIDEOS.length) % VIDEOS.length;
                 simPaused = false;
-                msg = "🎤 "Lên" → Video trên (#" + (curVideo + 1) + ")";
+                msg = "🎤 \"Lên\" → Video trên (#" + (curVideo + 1) + ")";
                 realAct = ControlService.Act.SWIPE_DOWN;
                 break;
             case LEFT:
                 if (curTab > 0) curTab--;
-                msg = "🎤 "Trái" → Tab "" + TABS[curTab] + """;
+                msg = "🎤 \"Trái\" → Tab \"" + TABS[curTab] + "\"";
                 realAct = ControlService.Act.SWIPE_RIGHT;
                 break;
             case RIGHT:
                 if (curTab < TABS.length - 1) curTab++;
-                msg = "🎤 "Phải" → Tab "" + TABS[curTab] + """;
+                msg = "🎤 \"Phải\" → Tab \"" + TABS[curTab] + "\"";
                 realAct = ControlService.Act.SWIPE_LEFT;
                 break;
             case STOP:
                 simPaused = !simPaused;
-                msg = simPaused ? "🎤 "Dừng" → TẠM DỪNG video" : "🎤 "Dừng" → TIẾP TỤC phát";
+                msg = simPaused ? "🎤 \"Dừng\" → TẠM DỪNG video" : "🎤 \"Dừng\" → TIẾP TỤC phát";
                 realAct = ControlService.Act.TAP;
                 break;
             default:
@@ -267,8 +267,7 @@ public class VoiceTestActivity extends ComponentActivity {
         logLines.addFirst(line);
         while (logLines.size() > 8) logLines.removeLast();
         StringBuilder sb = new StringBuilder();
-        for (String s : logLines) sb.append("• ").append(s).append('
-');
+        for (String s : logLines) sb.append("• ").append(s).append('\n');
         tvLog.setText(sb.toString());
     }
 
@@ -320,7 +319,7 @@ public class VoiceTestActivity extends ComponentActivity {
         pblp.height = dp(10);
         micCard.addView(pbVolume, pblp);
 
-        tvHeard = text("Nghe được: (hãy thử nói "xuống", "lên", "dừng"…)", 14.5f, Color.WHITE);
+        tvHeard = text("Nghe được: (hãy thử nói \"xuống\", \"lên\", \"dừng\"…)", 14.5f, Color.WHITE);
         micCard.addView(tvHeard, lpTop(10));
 
         tvEvent = text("Chưa có lệnh nào được kích hoạt", 14.5f, 0xFFF59E0B);
