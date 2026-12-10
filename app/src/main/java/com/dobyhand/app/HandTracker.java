@@ -44,9 +44,11 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Camera truoc + MediaPipe Hands, toi uu muot ma khong lag va chong crash.
+ * Camera truoc + MediaPipe Hands.
+ * Tach rieng luong Camera (camExec) va luong AI (inferExec) de camera KHONG BAO GIO bi do hinh.
  */
 public final class HandTracker {
 
@@ -59,7 +61,7 @@ public final class HandTracker {
     }
 
     private static final String TAG = "dobyhand";
-    private static final long STALE_MS = 4500;
+    private static final long STALE_MS = 5000;
 
     private final Context app;
     private final LifecycleOwner owner;
@@ -74,7 +76,10 @@ public final class HandTracker {
             main.post(r);
         }
     };
-    private final ExecutorService exec;
+
+    private final ExecutorService camExec;
+    private final ExecutorService inferExec;
+    private final AtomicBoolean inferBusy = new AtomicBoolean(false);
 
     private volatile boolean analyzing = true;
     private volatile boolean standbyLowFps = false;
@@ -96,23 +101,27 @@ public final class HandTracker {
     private DisplayManager.DisplayListener displayListener;
 
     private volatile HandLandmarker landmarker;
-    private boolean loadingModel = false;
+    private volatile boolean loadingModel = false;
 
+    // Luong camera
     private Bitmap rgba;
     private Bitmap rotBmp;
     private Canvas rotCanvas;
     private final Matrix rotMatrix = new Matrix();
+    private long lastInferSubmit = 0;
+
+    // Luong AI
     private final float[] lx = new float[21];
     private final float[] ly = new float[21];
-    private long lastProcessed = 0;
     private long lastTs = 0;
+    private int inferCount = 0;
     private volatile boolean handSeen = false;
 
+    // Thong ke
     private volatile long lastFrameAt = 0;
     private volatile float statInferMs = 0f;
     private volatile float statRcvFps = 0f;
     private volatile float statProcFps = 0f;
-    private volatile int statRebinds = 0;
     private volatile String statCam = "Đang mở…";
     private volatile String statDelegate = "Đang nạp…";
     private int winRcv = 0, winProc = 0;
@@ -124,7 +133,12 @@ public final class HandTracker {
         this.listener = l;
         this.wantFrames = wantFrames;
         this.useGpu = useGpu;
-        this.exec = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        this.camExec = Executors.newSingleThreadExecutor(makeThreadFactory("dobyhand-cam"));
+        this.inferExec = Executors.newSingleThreadExecutor(makeThreadFactory("dobyhand-ai"));
+    }
+
+    private static ThreadFactory makeThreadFactory(final String name) {
+        return new ThreadFactory() {
             @Override
             public Thread newThread(final Runnable r) {
                 return new Thread(new Runnable() {
@@ -135,9 +149,9 @@ public final class HandTracker {
                         } catch (Throwable ignored) {}
                         r.run();
                     }
-                }, "dobyhand-analysis");
+                }, name);
             }
-        });
+        };
     }
 
     public void setAnalyzing(boolean on) {
@@ -166,7 +180,7 @@ public final class HandTracker {
         return "Cam: " + statCam + "  |  Model: " + statDelegate
                 + "\nFPS: " + String.format(Locale.US, "%.1f", statProcFps)
                 + " / " + String.format(Locale.US, "%.1f", statRcvFps)
-                + "  |  Suy luận: " + String.format(Locale.US, "%.0f", statInferMs) + " ms";
+                + "  |  AI: " + String.format(Locale.US, "%.0f", statInferMs) + " ms";
     }
 
     public void start() {
@@ -175,7 +189,7 @@ public final class HandTracker {
         ensureLandmarker();
         bind();
         main.removeCallbacks(watchdog);
-        main.postDelayed(watchdog, 2500);
+        main.postDelayed(watchdog, 3000);
     }
 
     public void stop() {
@@ -191,7 +205,7 @@ public final class HandTracker {
         final HandLandmarker lm = landmarker;
         landmarker = null;
         try {
-            exec.execute(new Runnable() {
+            inferExec.execute(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -199,7 +213,8 @@ public final class HandTracker {
                     } catch (Throwable ignored) {}
                 }
             });
-            exec.shutdown();
+            inferExec.shutdown();
+            camExec.shutdown();
         } catch (Throwable ignored) {}
     }
 
@@ -210,16 +225,15 @@ public final class HandTracker {
             long now = SystemClock.uptimeMillis();
             if (bound && lastFrameAt > 0 && now - lastFrameAt > STALE_MS) {
                 staleRebinds++;
-                statRebinds++;
                 unbind();
                 bind();
                 if (staleRebinds == 4 && listener != null) {
                     listener.onError("Camera không phản hồi, đã tự mở lại 4 lần.");
                 }
-            } else if (bound && now - lastFrameAt < 1800) {
+            } else if (bound && now - lastFrameAt < 2000) {
                 staleRebinds = 0;
             }
-            main.postDelayed(this, 2500);
+            main.postDelayed(this, 3000);
         }
     };
 
@@ -241,17 +255,17 @@ public final class HandTracker {
     private void ensureLandmarker() {
         if (landmarker != null || loadingModel || released) return;
         loadingModel = true;
-        exec.execute(new Runnable() {
+        inferExec.execute(new Runnable() {
             @Override
             public void run() {
                 if (!assetExists("hand_landmarker.task")) {
                     loadingModel = false;
-                    statDelegate = "Thiếu file model";
+                    statDelegate = "Thiếu model";
                     main.post(new Runnable() {
                         @Override
                         public void run() {
                             if (listener != null) {
-                                listener.onError("Thiếu file hand_landmarker.task trong assets (hãy build bằng GitHub Actions).");
+                                listener.onError("Thiếu file hand_landmarker.task trong assets.");
                             }
                         }
                     });
@@ -350,10 +364,10 @@ public final class HandTracker {
                 .setTargetRotation(lastRotation);
 
         analysis = b.build();
-        analysis.setAnalyzer(exec, new ImageAnalysis.Analyzer() {
+        analysis.setAnalyzer(camExec, new ImageAnalysis.Analyzer() {
             @Override
             public void analyze(ImageProxy image) {
-                HandTracker.this.analyze(image);
+                HandTracker.this.onCameraFrame(image);
             }
         });
 
@@ -432,9 +446,10 @@ public final class HandTracker {
         }
     }
 
-    private void analyze(ImageProxy image) {
+    /** Chay tren camExec: luon dong image nhanh, gui anh preview ngay, day AI sang inferExec. */
+    private void onCameraFrame(ImageProxy image) {
         try {
-            long now = SystemClock.uptimeMillis();
+            final long now = SystemClock.uptimeMillis();
             lastFrameAt = now;
             winRcv++;
             if (winStart == 0) winStart = now;
@@ -448,13 +463,6 @@ public final class HandTracker {
             }
 
             if (!analyzing) return;
-
-            float fps = standbyLowFps ? 6f : (handSeen ? fpsActive : fpsIdle);
-            fps = Math.max(3f, fps * scale);
-            long gap = (long) (1000f / fps);
-            gap = Math.max(gap, (long) (statInferMs * 1.35f));
-            if (now - lastProcessed < gap - 5) return;
-            lastProcessed = now;
 
             Bitmap src = toBitmapSafe(image);
             if (src == null) return;
@@ -477,24 +485,56 @@ public final class HandTracker {
                 use = rotBmp;
             }
 
+            // 1. Cap nhat khung hinh len man hinh Test NGAY LAP TUC (khong cho AI)
             if (wantFrames && listener != null) {
                 listener.onFrame(use.copy(Bitmap.Config.ARGB_8888, false));
             }
 
-            HandLandmarker lm = landmarker;
-            if (lm == null) return;
+            // 2. Gui sang luong AI neu AI dang ranh va du khoang cach FPS
+            final HandLandmarker lm = landmarker;
+            if (lm == null || released) return;
 
-            MPImage mp = new BitmapImageBuilder(use).build();
+            float fps = standbyLowFps ? 6f : (handSeen ? fpsActive : fpsIdle);
+            fps = Math.max(3f, fps * scale);
+            long gap = (long) (1000f / fps);
+            if (now - lastInferSubmit < gap) return;
+
+            if (!inferBusy.compareAndSet(false, true)) return;
+            lastInferSubmit = now;
+
+            final Bitmap inferBmp = use.copy(Bitmap.Config.ARGB_8888, false);
+            inferExec.execute(new Runnable() {
+                @Override
+                public void run() {
+                    runInference(lm, inferBmp, now);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "onCameraFrame error", t);
+        } finally {
+            try { image.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void runInference(HandLandmarker lm, Bitmap bmp, long now) {
+        try {
+            if (released || bmp == null || bmp.isRecycled()) return;
+            MPImage mp = new BitmapImageBuilder(bmp).build();
             long ts = Math.max(lastTs + 1, now);
             lastTs = ts;
             long t0 = System.nanoTime();
             HandLandmarkerResult result = lm.detectForVideo(mp, ts);
             float ms = (System.nanoTime() - t0) / 1e6f;
             mp.close();
-            statInferMs = statInferMs == 0f ? ms : statInferMs * 0.8f + ms * 0.2f;
+
+            inferCount++;
+            // Bo qua 2 khung khoi dong dau tien khi tinh trung binh ms
+            if (inferCount > 2) {
+                statInferMs = statInferMs == 0f ? ms : statInferMs * 0.8f + ms * 0.2f;
+            }
             winProc++;
 
-            int w = use.getWidth(), h = use.getHeight();
+            int w = bmp.getWidth(), h = bmp.getHeight();
             List<List<NormalizedLandmark>> all = result.landmarks();
             if (all == null || all.isEmpty() || all.get(0).size() < 21) {
                 handSeen = false;
@@ -509,9 +549,12 @@ public final class HandTracker {
                 if (listener != null) listener.onResult(lx, ly, w, h, now);
             }
         } catch (Throwable t) {
-            Log.e(TAG, "analyze error", t);
+            Log.e(TAG, "runInference error", t);
         } finally {
-            try { image.close(); } catch (Throwable ignored) {}
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+            inferBusy.set(false);
         }
     }
 
