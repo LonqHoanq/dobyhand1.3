@@ -29,10 +29,8 @@ import java.util.ArrayDeque;
 
 /**
  * Trang Test Camera (dobyhand):
- *  - Dung ComponentActivity (khong con crash LifecycleRegistry)
- *  - Co vien sang nhe bao quanh man hinh (Den Xanh / Den Vang / Nhay Den Do roi thoat)
- *  - Co khung xuong ban tay + danh so 1..5
- *  - Co giao dien mo phong TikTok (chuyen video len/xuong, chuyen tab trai/phai, dung/phat)
+ *  - Ve anh camera lien tuc khong bi do, khung xuong cap nhat song song
+ *  - Vien sang nhe bao quanh man hinh (Den Xanh / Den Vang / Nhay Den Do roi thoat)
  */
 public class TestActivity extends ComponentActivity {
 
@@ -56,7 +54,12 @@ public class TestActivity extends ComponentActivity {
 
     private HandTracker tracker;
     private final GestureEngine engine = new GestureEngine();
-    private volatile Bitmap pendingFrame;
+
+    private volatile Bitmap latestFrame;
+    private volatile float[] latestX;
+    private volatile float[] latestY;
+    private volatile boolean[] latestFingers;
+
     private boolean running = false;
     private int lightState = CameraService.STATE_GREEN;
 
@@ -100,8 +103,15 @@ public class TestActivity extends ComponentActivity {
 
     private final HandTracker.Listener trackerListener = new HandTracker.Listener() {
         @Override
-        public void onFrame(Bitmap copy) {
-            pendingFrame = copy;
+        public void onFrame(final Bitmap copy) {
+            latestFrame = copy;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    handView.update(latestFrame, latestX, latestY, latestFingers);
+                }
+            });
         }
 
         @Override
@@ -121,13 +131,15 @@ public class TestActivity extends ComponentActivity {
                 f = GestureEngine.fingers(x, y, w, h);
                 ev = engine.onHand(x, y, w, h, t, lightState == CameraService.STATE_YELLOW);
             }
-            final Bitmap fr = pendingFrame;
+            latestX = cx;
+            latestY = cy;
+            latestFingers = f;
             final GestureEngine.Event fev = ev;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     if (isFinishing() || isDestroyed()) return;
-                    handView.update(fr, cx, cy, f);
+                    handView.update(latestFrame, latestX, latestY, latestFingers);
                     showFingers(f);
                     if (fev != GestureEngine.Event.NONE) handleGesture(fev);
                 }
@@ -329,7 +341,6 @@ public class TestActivity extends ComponentActivity {
         outer.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top bar
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -346,7 +357,6 @@ public class TestActivity extends ComponentActivity {
         tvLightBadge.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(tvLightBadge, lpTop(6));
 
-        // Camera preview with skeleton 1..5
         DisplayMetrics dm = getResources().getDisplayMetrics();
         handView = new HandView(this);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
@@ -354,7 +364,6 @@ public class TestActivity extends ComponentActivity {
         hlp.topMargin = dp(10);
         root.addView(handView, hlp);
 
-        // 3 Light Buttons
         LinearLayout lights = new LinearLayout(this);
         lights.setOrientation(LinearLayout.HORIZONTAL);
         lights.addView(btn("🟢 Đèn Xanh", 0xFF065F46, Color.WHITE, new View.OnClickListener() {
@@ -368,7 +377,6 @@ public class TestActivity extends ComponentActivity {
         }), weight(0));
         root.addView(lights, lpTop(10));
 
-        // Mini TikTok Simulator Card
         LinearLayout simCard = card();
         tvSimTabs = text("", 12.5f, 0xFF94A3B8);
         tvSimTabs.setGravity(Gravity.CENTER);
@@ -385,7 +393,6 @@ public class TestActivity extends ComponentActivity {
         simCard.addView(tvSimPlay, lpTop(6));
         root.addView(simCard, lpTop(10));
 
-        // Live Info Card
         LinearLayout infoCard = card();
         tvFingers = text("Chưa thấy tay", 13f, 0xFFE2E8F0);
         infoCard.addView(tvFingers);
@@ -412,7 +419,6 @@ public class TestActivity extends ComponentActivity {
         tvLog.setTypeface(Typeface.MONOSPACE);
         root.addView(tvLog, lpTop(4));
 
-        // Always-on soft border glow overlay
         glowView = new GlowView(this);
         outer.addView(glowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
