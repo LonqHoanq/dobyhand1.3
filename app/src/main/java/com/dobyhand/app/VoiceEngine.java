@@ -3,6 +3,9 @@ package com.dobyhand.app;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,8 +16,6 @@ import android.util.Log;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
-import org.vosk.android.RecognitionListener;
-import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
 import java.io.IOException;
@@ -23,10 +24,10 @@ import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Nhan lenh giong noi tieng Viet:
- *  - Uu tien Vosk offline (khong ep grammar cung de tranh loi tren model HCLG tinh)
+ * Nhan lenh giong noi tieng Viet (dobyhand):
+ *  - Thu am truc tiep bang AudioRecord (AudioSource.MIC) nap vao Vosk offline -> on dinh tren HyperOS/Android 14
+ *  - Phat muc am luong (volume) lien tuc cho thanh song am trong trang Test Mic
  *  - Tu dong du phong sang Android SpeechRecognizer (vi-VN) neu thieu model-vn hoac Vosk loi
- *  - Phat muc am luong (volume) de hien thi thanh song am trong trang Test Mic
  */
 public final class VoiceEngine {
 
@@ -45,7 +46,8 @@ public final class VoiceEngine {
     }
 
     private static final String TAG = "dobyhand";
-    private static final long MIN_GAP_MS = 950;
+    private static final int SAMPLE_RATE = 16000;
+    private static final long MIN_GAP_MS = 900;
 
     private static VoiceEngine instance;
 
@@ -60,15 +62,18 @@ public final class VoiceEngine {
     private Context app;
     private Model model;
     private Recognizer recognizer;
-    private SpeechService speech;
+    private AudioRecord recorder;
+    private Thread recordThread;
     private SpeechRecognizer androidSr;
+
+    private volatile boolean active = false;
+    private volatile boolean recording = false;
     private boolean useAndroidFallback = false;
     private boolean loading = false;
     private int refs = 0;
 
     private int processed = 0;
     private long lastCmdAt = 0;
-    private volatile boolean active = false;
 
     private VoiceEngine() {}
 
@@ -80,7 +85,7 @@ public final class VoiceEngine {
             active = true;
             startInternal();
         } else {
-            String st = speech != null ? "Đang nghe (Vosk Offline)"
+            String st = recording ? "Đang nghe (Vosk Offline)"
                     : (androidSr != null ? "Đang nghe (Android Speech)" : "Đang khởi động micro…");
             status(st);
         }
@@ -96,7 +101,7 @@ public final class VoiceEngine {
     }
 
     public synchronized boolean isListening() {
-        return speech != null || androidSr != null;
+        return recording || androidSr != null;
     }
 
     private boolean hasVoskAsset() {
@@ -115,13 +120,13 @@ public final class VoiceEngine {
         }
 
         if (!hasVoskAsset()) {
-            Log.w(TAG, "Khong co assets/model-vn, chuyen sang Android SpeechRecognizer");
+            Log.w(TAG, "Khong co assets/model-vn, dung Android Speech");
             startAndroidFallback();
             return;
         }
 
         if (model != null) {
-            startVoskRecognizer();
+            startVoskAudioLoop();
             return;
         }
         if (loading) return;
@@ -135,7 +140,7 @@ public final class VoiceEngine {
                             synchronized (VoiceEngine.this) {
                                 loading = false;
                                 model = m;
-                                if (refs > 0 && active) startVoskRecognizer();
+                                if (refs > 0 && active) startVoskAudioLoop();
                             }
                         }
                     },
@@ -156,51 +161,82 @@ public final class VoiceEngine {
         }
     }
 
-    private void startVoskRecognizer() {
+    private void startVoskAudioLoop() {
+        stopVoskOnly();
         try {
             processed = 0;
             useAndroidFallback = false;
-            // Dung Recognizer tu do (khong ep grammar cung) de model small-vn-0.4 nhan chinh xac
-            recognizer = new Recognizer(model, 16000.0f);
-            speech = new SpeechService(recognizer, 16000.0f);
-            speech.startListening(new RecognitionListener() {
-                @Override
-                public void onPartialResult(String hypothesis) {
-                    String txt = extract(hypothesis, "partial");
-                    if (!txt.isEmpty()) emitVolume(0.55f);
-                    handle(txt, false);
-                }
+            recognizer = new Recognizer(model, (float) SAMPLE_RATE);
 
-                @Override
-                public void onResult(String hypothesis) {
-                    String txt = extract(hypothesis, "text");
-                    emitVolume(0.15f);
-                    handle(txt, true);
-                }
+            int minBuf = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (minBuf <= 0) minBuf = 4096;
+            int bufSize = Math.max(minBuf * 2, 8192);
 
-                @Override
-                public void onFinalResult(String hypothesis) {
-                    handle(extract(hypothesis, "text"), true);
-                }
+            recorder = createRecorder(MediaRecorder.AudioSource.MIC, bufSize);
+            if (recorder == null) {
+                recorder = createRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, bufSize);
+            }
+            if (recorder == null) {
+                throw new IOException("Không mở được AudioRecord (micro có thể đang bị app khác chiếm)");
+            }
 
-                @Override
-                public void onError(Exception e) {
-                    Log.e(TAG, "Vosk runtime error", e);
-                    stopVoskOnly();
-                    startAndroidFallback();
-                }
-
-                @Override
-                public void onTimeout() {
-                    emitVolume(0.05f);
-                }
-            });
+            recorder.startRecording();
+            recording = true;
             status("Đang nghe (Vosk Offline)");
+
+            final AudioRecord rec = recorder;
+            final Recognizer rcg = recognizer;
+            recordThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    short[] buf = new short[2048];
+                    long lastVolAt = 0;
+                    while (recording && active) {
+                        int n = rec.read(buf, 0, buf.length);
+                        if (n <= 0) continue;
+
+                        long now = System.currentTimeMillis();
+                        if (now - lastVolAt >= 80) {
+                            lastVolAt = now;
+                            double sum = 0;
+                            for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
+                            float rms = (float) Math.sqrt(sum / n) / 32768f;
+                            emitVolume(Math.min(1f, rms * 7f));
+                        }
+
+                        try {
+                            if (rcg.acceptWaveForm(buf, n)) {
+                                handle(extract(rcg.getResult(), "text"), true);
+                            } else {
+                                handle(extract(rcg.getPartialResult(), "partial"), false);
+                            }
+                        } catch (Throwable t) {
+                            Log.e(TAG, "Vosk decode error", t);
+                        }
+                    }
+                    emitVolume(0f);
+                }
+            }, "dobyhand-mic");
+            recordThread.start();
         } catch (Throwable t) {
-            Log.e(TAG, "Vosk start failed, fallback Android Speech", t);
+            Log.e(TAG, "startVoskAudioLoop failed, fallback Android Speech", t);
             stopVoskOnly();
             startAndroidFallback();
         }
+    }
+
+    private AudioRecord createRecorder(int source, int bufSize) {
+        try {
+            AudioRecord ar = new AudioRecord(
+                    source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, bufSize);
+            if (ar.getState() == AudioRecord.STATE_INITIALIZED) {
+                return ar;
+            }
+            ar.release();
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     private void startAndroidFallback() {
@@ -230,7 +266,7 @@ public final class VoiceEngine {
                         @Override public void onError(int error) {
                             emitVolume(0f);
                             if (active && refs > 0) {
-                                main.postDelayed(restartAndroid, 450);
+                                main.postDelayed(restartAndroid, 500);
                             }
                         }
                         @Override public void onResults(Bundle results) {
@@ -282,16 +318,22 @@ public final class VoiceEngine {
     }
 
     private void stopVoskOnly() {
+        recording = false;
+        Thread t = recordThread;
+        recordThread = null;
+        if (t != null) {
+            try { t.join(350); } catch (Throwable ignored) {}
+        }
         try {
-            if (speech != null) {
-                speech.stop();
-                speech.shutdown();
+            if (recorder != null) {
+                recorder.stop();
+                recorder.release();
             }
         } catch (Throwable ignored) {}
         try {
             if (recognizer != null) recognizer.close();
         } catch (Throwable ignored) {}
-        speech = null;
+        recorder = null;
         recognizer = null;
     }
 
@@ -380,6 +422,7 @@ public final class VoiceEngine {
             case "tren":
                 return Cmd.UP;
             case "xuong":
+            case "suong":
             case "duoi":
             case "tiep":
                 return Cmd.DOWN;
